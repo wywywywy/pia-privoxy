@@ -89,6 +89,20 @@ spec:
             periodSeconds: 120
             timeoutSeconds: 10
             failureThreshold: 3
+          readinessProbe:
+            exec:
+              command:
+                - curl
+                - -sf
+                - --max-time
+                - "8"
+                - --proxy
+                - http://localhost:8118
+                - http://checkip.amazonaws.com/
+            initialDelaySeconds: 90
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 3
 ---
 apiVersion: v1
 kind: Service

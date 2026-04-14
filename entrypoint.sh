@@ -119,6 +119,9 @@ openvpn \
     --auth-nocache \
     --data-ciphers             AES-128-CBC \
     --data-ciphers-fallback    AES-128-CBC \
+    --route-noexec \
+    --pull-filter ignore        "route-ipv6" \
+    --pull-filter ignore        "ifconfig-ipv6" \
     --script-security          2 \
     --up                       /etc/openvpn/up.sh \
     --down                     /etc/openvpn/down.sh \
