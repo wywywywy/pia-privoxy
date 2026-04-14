@@ -21,8 +21,8 @@ RUN chmod +x /entrypoint.sh /etc/openvpn/up.sh /etc/openvpn/down.sh
 ENV PIA_REGION=netherlands \
     PIA_USERNAME="" \
     PIA_PASSWORD="" \
-    PIA_DNS1=209.222.18.218 \
-    PIA_DNS2=209.222.18.222
+    PIA_DNS1=1.1.1.1 \
+    PIA_DNS2=1.0.0.1
 
 EXPOSE 8118
 

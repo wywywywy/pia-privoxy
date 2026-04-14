@@ -125,8 +125,8 @@ spec:
 | `PIA_USERNAME` | — | PIA account username (required) |
 | `PIA_PASSWORD` | — | PIA account password (required) |
 | `PIA_REGION` | `netherlands` | VPN region (see below) |
-| `PIA_DNS1` | `209.222.18.218` | Primary DNS server (set after VPN connects) |
-| `PIA_DNS2` | `209.222.18.222` | Secondary DNS server |
+| `PIA_DNS1` | `1.1.1.1` | Primary DNS server (set after VPN connects) |
+| `PIA_DNS2` | `1.0.0.1` | Secondary DNS server |
 
 The healthcheck interval can be overridden at runtime:
 

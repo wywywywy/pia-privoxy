@@ -38,6 +38,14 @@ fi
 echo "Resolved: $(echo "$VPN_IPS" | tr '\n' ' ')"
 
 # ---------------------------------------------------------------------------
+# Capture original default gateway before iptables locks things down.
+# up.sh reads this to add the VPN server bypass route.
+# ---------------------------------------------------------------------------
+ORIG_GW=$(ip route show default | awk '/default/ {print $3}' | head -1)
+echo "$ORIG_GW" > /tmp/original_gateway
+echo "Original gateway: ${ORIG_GW}"
+
+# ---------------------------------------------------------------------------
 # Ensure /dev/net/tun exists (required in k8s without a hostPath mount)
 # ---------------------------------------------------------------------------
 if [[ ! -c /dev/net/tun ]]; then
@@ -137,6 +145,9 @@ for i in $(seq 1 90); do
     if ip link show tun0 > /dev/null 2>&1; then
         VPN_IP=$(ip addr show tun0 | awk '/inet / {print $2}' | cut -d/ -f1)
         echo "VPN tunnel up — tun0 address: ${VPN_IP}"
+        # Set DNS here in entrypoint where env vars are guaranteed to be in scope
+        printf 'nameserver %s\nnameserver %s\n' "${PIA_DNS1}" "${PIA_DNS2}" > /etc/resolv.conf
+        echo "DNS set to ${PIA_DNS1} / ${PIA_DNS2}"
         CONNECTED=1
         break
     fi
