@@ -119,8 +119,7 @@ openvpn \
     --auth-nocache \
     --data-ciphers             AES-128-CBC \
     --data-ciphers-fallback    AES-128-CBC \
-    --redirect-gateway         def1 \
-    --script-security          1 \
+    --script-security          2 \
     --up                       /etc/openvpn/up.sh \
     --down                     /etc/openvpn/down.sh \
     &
