@@ -6,3 +6,5 @@ credentials.txt
 *.log
 
 .claude
+
+.env

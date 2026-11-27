@@ -1,10 +1,11 @@
 # pia-privoxy
 
-A Docker image that routes [Privoxy](https://www.privoxy.org/) HTTP proxy traffic through a Private Internet Access (PIA) VPN tunnel.
+A Docker image that routes [Privoxy](https://www.privoxy.org/) HTTP proxy and [microsocks](https://github.com/rofl0r/microsocks) SOCKS5 proxy traffic through a Private Internet Access (PIA) VPN tunnel.
 
 - Alpine base
 - OpenVPN + iptables kill switch (traffic is blocked if VPN drops)
 - Privoxy on port 8118 (just forwarding, no content filtering)
+- SOCKS5 on port 1080 (TCP `CONNECT` only, optional username/password auth)
 - All PIA regions included
 
 ## Usage
@@ -16,6 +17,7 @@ docker run -d \
   --cap-add NET_ADMIN \
   --device /dev/net/tun \
   -p 8118:8118 \
+  -p 1080:1080 \
   -e PIA_USERNAME=your_username \
   -e PIA_PASSWORD=your_password \
   ghcr.io/wywywywy/pia-privoxy:latest
@@ -27,7 +29,11 @@ Verify it works (the returned IP should be a PIA address):
 
 ```bash
 curl --proxy http://localhost:8118 http://checkip.amazonaws.com/
+curl --proxy socks5h://localhost:1080 http://checkip.amazonaws.com/
 ```
+
+Use `socks5h://` (not `socks5://`) so hostnames are resolved inside the
+container over the VPN rather than by the client's local DNS.
 
 ### Kubernetes
 
@@ -62,6 +68,7 @@ spec:
               add: [NET_ADMIN]
           ports:
             - containerPort: 8118
+            - containerPort: 1080
           env:
             - name: PIA_USERNAME
               valueFrom:
@@ -77,28 +84,14 @@ spec:
               value: netherlands
           livenessProbe:
             exec:
-              command:
-                - curl
-                - -sf
-                - --max-time
-                - "8"
-                - --proxy
-                - http://localhost:8118
-                - http://checkip.amazonaws.com/
+              command: [/healthcheck.sh]
             initialDelaySeconds: 90
             periodSeconds: 120
             timeoutSeconds: 10
             failureThreshold: 3
           readinessProbe:
             exec:
-              command:
-                - curl
-                - -sf
-                - --max-time
-                - "8"
-                - --proxy
-                - http://localhost:8118
-                - http://checkip.amazonaws.com/
+              command: [/healthcheck.sh]
             initialDelaySeconds: 90
             periodSeconds: 30
             timeoutSeconds: 10
@@ -113,9 +106,14 @@ spec:
   selector:
     app: pia-privoxy
   ports:
-    - port: 8118
+    - name: http
+      port: 8118
       targetPort: 8118
       nodePort: 30118
+    - name: socks
+      port: 1080
+      targetPort: 1080
+      nodePort: 31080
 ```
 
 ## Environment variables
@@ -127,6 +125,13 @@ spec:
 | `PIA_REGION` | `netherlands` | VPN region (see below) |
 | `PIA_DNS1` | `1.1.1.1` | Primary DNS server (set after VPN connects) |
 | `PIA_DNS2` | `1.0.0.1` | Secondary DNS server |
+| `SOCKS_PORT` | `1080` | SOCKS5 listen port |
+| `SOCKS_USERNAME` | — | Optional SOCKS5 username (set together with `SOCKS_PASSWORD`) |
+| `SOCKS_PASSWORD` | — | Optional SOCKS5 password |
+
+Both proxies are open to anyone who can reach their ports unless SOCKS auth is
+set, so restrict access with a firewall, NetworkPolicy, or by binding the
+published ports to `127.0.0.1`.
 
 The healthcheck interval can be overridden at runtime:
 

@@ -9,6 +9,12 @@ if [[ -z "${PIA_USERNAME:-}" || -z "${PIA_PASSWORD:-}" ]]; then
     exit 1
 fi
 
+if [[ -n "${SOCKS_USERNAME:-}" && -z "${SOCKS_PASSWORD:-}" ]] || \
+   [[ -z "${SOCKS_USERNAME:-}" && -n "${SOCKS_PASSWORD:-}" ]]; then
+    echo "ERROR: SOCKS_USERNAME and SOCKS_PASSWORD must be set together"
+    exit 1
+fi
+
 VPN_CONFIG="/etc/openvpn/pia/${PIA_REGION}.ovpn"
 if [[ ! -f "$VPN_CONFIG" ]]; then
     echo "ERROR: No config found for region '${PIA_REGION}'"
@@ -75,6 +81,8 @@ sed -i '/^compress/d'          "$WORK_CONFIG"
 # Remove options removed in OpenVPN 2.5/2.6
 sed -i '/^keysize/d'           "$WORK_CONFIG"
 sed -i '/^ncp-disable/d'       "$WORK_CONFIG"
+# Deprecated in OpenVPN 2.7 (keys are always persisted now)
+sed -i '/^persist-key/d'       "$WORK_CONFIG"
 # Replace hostname with the already-resolved IP so OpenVPN never needs DNS
 # after the kill switch is active (kill switch blocks port 53)
 FIRST_VPN_IP=$(echo "$VPN_IPS" | head -1)
@@ -114,6 +122,9 @@ iptables -A OUTPUT -o tun0 -j ACCEPT
 # Allow Privoxy access from any source on port 8118
 # (access control is handled by k8s NetworkPolicy / NodePort)
 iptables -A INPUT -p tcp --dport 8118 -j ACCEPT
+
+# Allow SOCKS5 access from any source (same access-control model as Privoxy)
+iptables -A INPUT -p tcp --dport "${SOCKS_PORT}" -j ACCEPT
 
 echo "Kill switch active"
 
@@ -168,13 +179,31 @@ privoxy --no-daemon /etc/privoxy/config &
 PRIVOXY_PID=$!
 
 # ---------------------------------------------------------------------------
+# Start microsocks (SOCKS5). Credentials go via -u/-P; microsocks zeroes its
+# argv after parsing so they don't linger in /proc/*/cmdline.
+# ---------------------------------------------------------------------------
+# -b 0.0.0.0 makes microsocks prefer IPv4 results when resolving targets;
+# IPv6 isn't routed through the tunnel, so an AAAA-first answer would fail.
+SOCKS_ARGS=(-i 0.0.0.0 -p "${SOCKS_PORT}" -b 0.0.0.0)
+if [[ -n "${SOCKS_USERNAME:-}" ]]; then
+    SOCKS_ARGS+=(-u "${SOCKS_USERNAME}" -P "${SOCKS_PASSWORD}")
+    echo "Starting microsocks on 0.0.0.0:${SOCKS_PORT} (auth enabled)..."
+else
+    echo "Starting microsocks on 0.0.0.0:${SOCKS_PORT} (no auth)..."
+fi
+microsocks "${SOCKS_ARGS[@]}" &
+SOCKS_PID=$!
+
+# ---------------------------------------------------------------------------
 # Signal handler — clean shutdown on SIGTERM / SIGINT
 # ---------------------------------------------------------------------------
 _shutdown() {
     echo "Shutting down..."
     kill "$PRIVOXY_PID"  2>/dev/null || true
+    kill "$SOCKS_PID"    2>/dev/null || true
     kill "$OPENVPN_PID"  2>/dev/null || true
     wait  "$PRIVOXY_PID" 2>/dev/null || true
+    wait  "$SOCKS_PID"   2>/dev/null || true
     wait  "$OPENVPN_PID" 2>/dev/null || true
     exit 0
 }
@@ -190,13 +219,19 @@ while true; do
 
     if ! kill -0 "$OPENVPN_PID" 2>/dev/null; then
         echo "ERROR: OpenVPN process exited unexpectedly"
-        kill "$PRIVOXY_PID" 2>/dev/null || true
+        kill "$PRIVOXY_PID" "$SOCKS_PID" 2>/dev/null || true
         exit 1
     fi
 
     if ! kill -0 "$PRIVOXY_PID" 2>/dev/null; then
         echo "ERROR: Privoxy process exited unexpectedly"
-        kill "$OPENVPN_PID" 2>/dev/null || true
+        kill "$OPENVPN_PID" "$SOCKS_PID" 2>/dev/null || true
+        exit 1
+    fi
+
+    if ! kill -0 "$SOCKS_PID" 2>/dev/null; then
+        echo "ERROR: microsocks process exited unexpectedly"
+        kill "$OPENVPN_PID" "$PRIVOXY_PID" 2>/dev/null || true
         exit 1
     fi
 done
