@@ -34,9 +34,24 @@ echo "Region  : ${PIA_REGION}"
 echo "Endpoint: ${VPN_HOST}:${VPN_PORT}/${VPN_PROTO}"
 
 # ---------------------------------------------------------------------------
-# Resolve VPN host → IPs now, before iptables locks things down
+# Clear state left by a previous run. In k8s a container restart keeps the
+# pod's network namespace and its bind-mounted /etc/resolv.conf, so the old
+# kill switch (OUTPUT DROP) and a resolver pointing at the tunnel or at
+# 127.0.0.1 (down.sh) are still in place and would block the lookup below.
 # ---------------------------------------------------------------------------
-VPN_IPS=$(getent ahostsv4 "$VPN_HOST" 2>/dev/null | awk '{print $1}' | sort -u)
+iptables -P INPUT   ACCEPT
+iptables -P OUTPUT  ACCEPT
+iptables -P FORWARD ACCEPT
+iptables -F
+iptables -X
+printf 'nameserver %s\nnameserver %s\n' "${PIA_DNS1}" "${PIA_DNS2}" > /etc/resolv.conf
+
+# ---------------------------------------------------------------------------
+# Resolve VPN host → IPs now, before iptables locks things down
+# (|| true: getent exits 2 on no match, which pipefail + set -e would turn
+# into a silent exit before the error message below)
+# ---------------------------------------------------------------------------
+VPN_IPS=$(getent ahostsv4 "$VPN_HOST" 2>/dev/null | awk '{print $1}' | sort -u || true)
 if [[ -z "$VPN_IPS" ]]; then
     echo "ERROR: Could not resolve ${VPN_HOST}"
     exit 1
