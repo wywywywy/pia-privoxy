@@ -4,6 +4,12 @@ on:
   push:
     tags:
       - 'v*'
+  # Manual rebuild of an existing tag, e.g. when GitHub drops the push event
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Existing tag to build, without the v (e.g. 1.1.1)'
+        required: true
 
 jobs:
   build-and-push:
@@ -15,6 +21,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.version && format('v{0}', inputs.version) || github.ref }}
 
       - name: Set up QEMU (for multi-arch builds)
         uses: docker/setup-qemu-action@v4
@@ -35,9 +43,9 @@ jobs:
         with:
           images: ghcr.io/wywywywy/pia-privoxy
           tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=semver,pattern={{major}}
+            type=semver,pattern={{version}},value=${{ inputs.version }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ inputs.version }}
+            type=semver,pattern={{major}},value=${{ inputs.version }}
 
       - name: Build and push
         uses: docker/build-push-action@v7
